@@ -1,6 +1,7 @@
-name: Tailscale RDP
+name: Windows RDP with Tailscale
+
 on: 
-  workflow_dispatch: # Allows you to start it manually
+  workflow_dispatch: # لتشغيل الـ Action يدوياً من صفحة Actions
 
 jobs:
   rdp-session:
@@ -9,31 +10,50 @@ jobs:
       - name: Checkout Code
         uses: actions/checkout@v4
 
-      - name: Connect to Tailscale
-        uses: tailscale/github-action@v2
-        with:
-          authkey: ${{ secrets.TS_AUTHKEY }}
-
-      - name: Enable Remote Desktop
+      - name: Install and Connect Tailscale
+        shell: powershell
         run: |
+          # 1. تحميل مثبت Tailscale الرسمي لويندوز
+          Invoke-WebRequest -Uri "https://pkgs.tailscale.com" -OutFile "tailscale-setup.exe"
+          
+          # 2. التثبيت الصامت (Silent Install) وانتظار الانتهاء
+          Start-Process -FilePath ".\tailscale-setup.exe" -ArgumentList "/S" -Wait
+          
+          # 3. تفعيل الخدمة والاتصال باستخدام مفتاحك السري
+          & "C:\Program Files\Tailscale\tailscale.exe" up --authkey=${{ secrets.TS_AUTHKEY }} --hostname=github-rdp-runner --accept-routes
+
+      - name: Enable Remote Desktop (RDP)
+        shell: powershell
+        run: |
+          # تفعيل خاصية سطح المكتب البعيد في نظام ويندوز
           Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name "fDenyTSConnections" -Value 0
           Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
           Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name "UserAuthentication" -Value 1
 
       - name: Create RDP User
+        shell: powershell
         run: |
+          # إنشاء مستخدم جديد للدخول (استخدم كلمة مرور قوية)
           $Password = ConvertTo-SecureString "YourSecurePassword123!" -AsPlainText -Force
           New-LocalUser "RDPUser" -Password $Password -Description "RDP Access User"
           Add-LocalGroupMember -Group "Remote Desktop Users" -Member "RDPUser"
           Add-LocalGroupMember -Group "Administrators" -Member "RDPUser"
 
-      - name: Get Tailscale IP
+      - name: Get Connection Info
+        shell: powershell
         run: |
-          $ip = tailscale ip -4
-          echo "Your Tailscale IP is: $ip"
-          echo "Connect using Username: RDPUser and Password: YourSecurePassword123!"
+          # جلب عنوان الـ IP الخاص بـ Tailscale
+          $ip = & "C:\Program Files\Tailscale\tailscale.exe" ip -4
+          Write-Host "--------------------------------------------------"
+          Write-Host "SUCCESS! You can now connect."
+          Write-Host "IP Address: $ip"
+          Write-Host "Username: RDPUser"
+          Write-Host "Password: YourSecurePassword123!"
+          Write-Host "--------------------------------------------------"
 
       - name: Keep Runner Alive
+        shell: powershell
         run: |
-          Write-Host "Runner is ready. Connect now!"
-          Start-Sleep -Seconds 21600 # Keeps the session open for 6 hours
+          # سيبقى الـ Runner يعمل لمدة 6 ساعات (الحد الأقصى لـ GitHub)
+          Write-Host "The session is active. Waiting for connection..."
+          Start-Sleep -Seconds 21600
