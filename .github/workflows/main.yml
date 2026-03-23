@@ -1,0 +1,39 @@
+name: Tailscale RDP
+on: 
+  workflow_dispatch: # Allows you to start it manually
+
+jobs:
+  rdp-session:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Connect to Tailscale
+        uses: tailscale/github-action@v2
+        with:
+          authkey: ${{ secrets.TS_AUTHKEY }}
+
+      - name: Enable Remote Desktop
+        run: |
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name "fDenyTSConnections" -Value 0
+          Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name "UserAuthentication" -Value 1
+
+      - name: Create RDP User
+        run: |
+          $Password = ConvertTo-SecureString "YourSecurePassword123!" -AsPlainText -Force
+          New-LocalUser "RDPUser" -Password $Password -Description "RDP Access User"
+          Add-LocalGroupMember -Group "Remote Desktop Users" -Member "RDPUser"
+          Add-LocalGroupMember -Group "Administrators" -Member "RDPUser"
+
+      - name: Get Tailscale IP
+        run: |
+          $ip = tailscale ip -4
+          echo "Your Tailscale IP is: $ip"
+          echo "Connect using Username: RDPUser and Password: YourSecurePassword123!"
+
+      - name: Keep Runner Alive
+        run: |
+          Write-Host "Runner is ready. Connect now!"
+          Start-Sleep -Seconds 21600 # Keeps the session open for 6 hours
